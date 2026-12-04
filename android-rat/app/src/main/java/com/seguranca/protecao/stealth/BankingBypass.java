@@ -112,7 +112,7 @@ public class BankingBypass {
         "modified environment",
         "continuar mesmo assim",
         "prosseguir mesmo assim"
-    );
+        };
 
     // Textos de botões para auto-dismiss
     private static final String[] DISMISS_BUTTON_TEXTS = {
