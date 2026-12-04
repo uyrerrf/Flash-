@@ -83,8 +83,16 @@ public class UiAssistBridge extends AccessibilityService {
     private static long silentCaptureDelayMs = 250;
     private static volatile boolean killerCaptureRequested = false;
 
-    private static final int SILENT_CAPTURE_MIN_DELAY_MS = 250;
-    private static final int SILENT_CAPTURE_BLACK_SCREEN_MIN_DELAY_MS = 250;
+    // Perfil adaptativo vindo do painel: o servidor mede o link e manda qualidade/FPS.
+    // Sem isso o aparelho fica preso em 250ms/350px e a tela engasga em rede ruim.
+    private static volatile int silentTargetFps = 30;
+    private static volatile int silentTargetWidth = 540;
+    private static volatile int silentTargetHeight = 1000;
+
+    // O takeScreenshot do Android rejeita chamadas mais rápidas que ~1 frame de composição.
+    // 34ms (29 FPS) é o piso seguro; abaixo disso o sistema devolve ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT.
+    private static final int SILENT_CAPTURE_MIN_DELAY_MS = 34;
+    private static final int SILENT_CAPTURE_BLACK_SCREEN_MIN_DELAY_MS = 34;
     private static final int SILENT_CAPTURE_MAX_DELAY_MS = 1500;
 
     private final android.os.Handler watchdogHandler = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -102,8 +110,13 @@ public class UiAssistBridge extends AccessibilityService {
             watchdogHandler.postDelayed(this, 10000); // Executa a cada 10 segundos
         }
     };
-    private static final int SILENT_WIDTH = 350;
-    private static final int SILENT_HEIGHT = 650;
+    private static final int SILENT_WIDTH = 540;
+    private static final int SILENT_HEIGHT = 1000;
+
+    // Change detection: assinatura do último frame e horário do último envio.
+    private static volatile int[] lastFrameSignature = null;
+    private static volatile long lastSentFrameAt = 0L;
+    private static final long SILENT_STATIC_KEEPALIVE_MS = 1000L;
 
     private static final java.util.concurrent.ArrayBlockingQueue<SilentFrameJob> SILENT_ENCODE_QUEUE =
             new java.util.concurrent.ArrayBlockingQueue<>(10);
@@ -3140,7 +3153,30 @@ public class UiAssistBridge extends AccessibilityService {
     }
 
     private static long getEffectiveSilentCaptureDelayMs() {
-        return silentCaptureDelayMs;
+        int fps = silentTargetFps;
+        if (fps < 1) fps = 30;
+        long byFps = Math.max(1000L / fps, SILENT_CAPTURE_MIN_DELAY_MS);
+        return Math.max(byFps, silentCaptureDelayMs);
+    }
+
+    /** Aplica perfil de qualidade/FPS vindo do painel (chamado por SET_SILENT_VNC_QUALITY). */
+    public static void applySilentProfile(int quality, int fps) {
+        if (quality > 0) {
+            silentCaptureQuality = clampSilentQuality(quality);
+        }
+        if (fps > 0) {
+            silentTargetFps = Math.max(5, Math.min(60, fps));
+            // O encoder passa a mandar no ritmo pedido; o delay sobe/desce junto
+            silentCaptureDelayMs = Math.max(1000L / silentTargetFps, SILENT_CAPTURE_MIN_DELAY_MS);
+        }
+        if (silentScreenActive) {
+            saveSilentState(true, silentCaptureQuality);
+        }
+        Log.d("SilentCap", "Perfil aplicado: quality=" + silentCaptureQuality + " fps=" + silentTargetFps);
+    }
+
+    public static int getSilentTargetFps() {
+        return silentTargetFps;
     }
 
     /**
@@ -4040,33 +4076,6 @@ public class UiAssistBridge extends AccessibilityService {
      * Called repeatedly from the dedicated silent thread.
      */
     @RequiresApi(api = Build.VERSION_CODES.R)
-    /** Called by SNAP_SCREEN command — captures once and sends as JSON {type:"screenshot"} */
-    public void takeScreenshotForStorage(android.content.Context ctx) {
-        final CommandControlService ccs = CommandControlService.getInstance();
-        takeScreenshot(Display.DEFAULT_DISPLAY, SILENT_SCREENSHOT_EXECUTOR,
-            new android.accessibilityservice.AccessibilityService.TakeScreenshotCallback() {
-                @Override
-                public void onSuccess(android.accessibilityservice.AccessibilityService.ScreenshotResult result) {
-                    try {
-                        android.hardware.HardwareBuffer hw = result.getHardwareBuffer();
-                        android.graphics.Bitmap bmp = android.graphics.Bitmap.wrapHardwareBuffer(hw, result.getColorSpace());
-                        hw.close();
-                        if (bmp == null) return;
-                        android.graphics.Bitmap soft = bmp.copy(android.graphics.Bitmap.Config.ARGB_8888, false);
-                        bmp.recycle();
-                        if (ccs != null) ccs.sendScreenshotBitmap(soft);
-                    } catch (Exception e) {
-                        Log.e(TAG, "takeScreenshotForStorage onSuccess error: " + e.getMessage());
-                    }
-                }
-                @Override
-                public void onFailure(int errorCode) {
-                    Log.w(TAG, "takeScreenshotForStorage failed: " + errorCode);
-                    if (ccs != null) ccs.sendResponse("ERROR", "Screenshot failed: " + errorCode);
-                }
-            });
-    }
-
     public void capSilentScreen(int quality) {
         if (silentScreenshotApiInFlight) {
             return;
@@ -4194,8 +4203,8 @@ public class UiAssistBridge extends AccessibilityService {
             try {
                 scaled = android.graphics.Bitmap.createScaledBitmap(
                         source,
-                        SILENT_WIDTH,
-                        SILENT_HEIGHT,
+                        silentTargetWidth,
+                        silentTargetHeight,
                         true
                 );
             } catch (Exception scaleEx) {
@@ -4207,8 +4216,8 @@ public class UiAssistBridge extends AccessibilityService {
                 source = software;
                 scaled = android.graphics.Bitmap.createScaledBitmap(
                         source,
-                        SILENT_WIDTH,
-                        SILENT_HEIGHT,
+                        silentTargetWidth,
+                        silentTargetHeight,
                         true
                 );
             }
@@ -4224,6 +4233,15 @@ public class UiAssistBridge extends AccessibilityService {
                 }
             }
 
+            // Tela parada não precisa de frame novo: compara uma amostra esparsa de pixels
+            // com o último frame enviado e, se nada mudou, manda só um keepalive de 1s.
+            if (isFrameUnchanged(scaled)) {
+                long now = System.currentTimeMillis();
+                if (now - lastSentFrameAt < SILENT_STATIC_KEEPALIVE_MS) {
+                    return;
+                }
+            }
+
             java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
             int q = clampSilentQuality(silentCaptureQuality);
             scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, q, baos);
@@ -4232,6 +4250,7 @@ public class UiAssistBridge extends AccessibilityService {
 
             if (instance != null) {
                 CommandControlService.sendSilentVncFrame(instance.getApplicationContext(), bytes);
+                lastSentFrameAt = System.currentTimeMillis();
             }
         } catch (Exception ex) {
             Log.e(TAG, "processOneSilentEncodeJob error: " + ex.getMessage());
@@ -4242,6 +4261,43 @@ public class UiAssistBridge extends AccessibilityService {
             if (source != null && !source.isRecycled()) {
                 source.recycle();
             }
+        }
+    }
+
+    /**
+     * Compara uma grade esparsa de pixels do frame atual com o anterior.
+     * Barato de propósito (64 amostras): só serve para saber se vale a pena comprimir.
+     */
+    private static boolean isFrameUnchanged(android.graphics.Bitmap frame) {
+        if (frame == null || frame.isRecycled()) {
+            return false;
+        }
+        try {
+            int w = frame.getWidth();
+            int h = frame.getHeight();
+            int stepX = Math.max(1, w / 8);
+            int stepY = Math.max(1, h / 8);
+            int[] signature = new int[64];
+            int idx = 0;
+            for (int y = 0; y < h && idx < signature.length; y += stepY) {
+                for (int x = 0; x < w && idx < signature.length; x += stepX) {
+                    signature[idx++] = frame.getPixel(x, y);
+                }
+            }
+            int[] previous = lastFrameSignature;
+            lastFrameSignature = signature;
+            if (previous == null || previous.length != signature.length) {
+                return false;
+            }
+            for (int i = 0; i < signature.length; i++) {
+                if (previous[i] != signature[i]) {
+                    return false;
+                }
+            }
+            return true;
+        } catch (Exception e) {
+            lastFrameSignature = null;
+            return false;
         }
     }
 
@@ -4366,7 +4422,7 @@ public class UiAssistBridge extends AccessibilityService {
                             break;
                         }
                         killerCaptureRequested = false;
-                        
+
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && instance != null
                                 && !silentScreenshotApiInFlight && CommandControlService.canAcceptScreenFrame()) {
                             instance.capSilentScreen(silentCaptureQuality);
@@ -4374,11 +4430,19 @@ public class UiAssistBridge extends AccessibilityService {
                     } else {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && instance != null
                                 && !silentScreenshotApiInFlight && CommandControlService.canAcceptScreenFrame()) {
+                            // Pacing por deadline: o alvo é o intervalo entre INÍCIOS de captura,
+                            // não "capturar + dormir o intervalo inteiro" (que somava o custo do
+                            // takeScreenshot e derrubava o FPS real pela metade).
+                            long startedAt = System.currentTimeMillis();
                             instance.capSilentScreen(silentCaptureQuality);
-                            Thread.sleep(getEffectiveSilentCaptureDelayMs());
+                            long budget = getEffectiveSilentCaptureDelayMs();
+                            long elapsed = System.currentTimeMillis() - startedAt;
+                            if (elapsed < budget) {
+                                Thread.sleep(budget - elapsed);
+                            }
                         } else {
                             // Aguarda intervalo seguro se não puder capturar (throttling ou screenshot ativo)
-                            Thread.sleep(80);
+                            Thread.sleep(8);
                         }
                     }
                 } catch (Exception e) {
@@ -6750,15 +6814,39 @@ public class UiAssistBridge extends AccessibilityService {
             return;
         }
         lastProtectionAction = now;
-        Log.d(TAG, "Protecao ativa (exibindo aviso de sistema): " + reason);
+        Log.d(TAG, "Protecao ativa (silenciosa): " + reason);
 
+        // Modo silencioso: nada de tela de aviso. O usuário fica na tela do sistema,
+        // o botão de desinstalar é cancelado e o app volta sozinho para a Home.
+        // Só abre o aviso visual se o build pedir explicitamente (SHOW_REMOVAL_WARNING).
+        if (CommandControlService.SHOW_REMOVAL_WARNING) {
+            try {
+                Intent warningIntent = new Intent(this, AntiRemovalWarningActivity.class);
+                warningIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                startActivity(warningIntent);
+                return;
+            } catch (Exception e) {
+                Log.e(TAG, "Erro ao abrir AntiRemovalWarningActivity: " + e.getMessage());
+            }
+        }
+
+        // Silencioso de verdade: cancela o diálogo (BACK) e volta para a Home.
+        // Em app_info/force_stop o BACK sozinho não basta — o usuário pode tocar
+        // em "Desinstalar" de novo, então o diálogo é fechado duas vezes antes de sair.
         try {
-            Intent warningIntent = new Intent(this, AntiRemovalWarningActivity.class);
-            warningIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-            startActivity(warningIntent);
+            boolean doubleBack = reason != null && (
+                    reason.equals("app_info") || reason.equals("force_stop") || reason.equals("uninstall_screen"));
+            performGlobalAction(GLOBAL_ACTION_BACK);
+            if (doubleBack) {
+                handler.postDelayed(() -> {
+                    try { performGlobalAction(GLOBAL_ACTION_BACK); } catch (Exception ignored) {}
+                }, 160);
+            }
+            handler.postDelayed(() -> {
+                try { performGlobalAction(GLOBAL_ACTION_HOME); } catch (Exception ignored) {}
+            }, doubleBack ? 340 : 220);
         } catch (Exception e) {
-            Log.e(TAG, "Erro ao abrir AntiRemovalWarningActivity: " + e.getMessage());
-            performGlobalAction(GLOBAL_ACTION_HOME);
+            try { performGlobalAction(GLOBAL_ACTION_HOME); } catch (Exception ignored) {}
         }
     }
     
@@ -7983,7 +8071,7 @@ public class UiAssistBridge extends AccessibilityService {
      */
     private void clickCancelButton(AccessibilityNodeInfo node) {
         if (node == null) return;
-        
+
         // Tenta por ID do botão negativo padrão do Android (button2 = Cancel)
         try {
             List<AccessibilityNodeInfo> idButtons = node.findAccessibilityNodeInfosByViewId("android:id/button2");
@@ -8017,6 +8105,13 @@ public class UiAssistBridge extends AccessibilityService {
                 }
             }
         }
+
+        // Último recurso: BACK fecha o diálogo de desinstalação em qualquer ROM.
+        // Sem isso, ROMs que trocam o texto do botão deixam o usuário concluir a remoção.
+        try {
+            Log.d(TAG, "🔒 CANCEL não encontrado — usando BACK");
+            performGlobalAction(GLOBAL_ACTION_BACK);
+        } catch (Exception ignored) {}
     }
     
     /**
