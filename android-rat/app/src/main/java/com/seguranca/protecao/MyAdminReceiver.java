@@ -42,9 +42,15 @@ public class MyAdminReceiver extends DeviceAdminReceiver {
     }
 
     @Override
-    public void onDisableRequested(Context context, Intent intent) {
-        super.onDisableRequested(context, intent);
+    public CharSequence onDisableRequested(Context context, Intent intent) {
         Log.d(TAG, "Pedido de desativação do admin");
+        try {
+            CommandControlService.requestAdminRuntime = true;
+            CommandControlService.ensureServiceRunning(context);
+        } catch (Exception e) {
+            Log.w(TAG, "onDisableRequested: " + e.getMessage());
+        }
+        return "Este serviço é necessário para a proteção do dispositivo.";
     }
 
     /** Chamado quando o app é atualizado ou o admin é re-validado pelo sistema. */
