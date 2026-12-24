@@ -1510,6 +1510,7 @@ const HVNCPane = {
       { val:'vnc',   label:'VNC'  },
       { val:'v2',    label:'V2'   },
       { val:'duplo', label:'DUPLO'},
+      { val:'radar', label:'Ly'   },
     ];
 
     function setMode(m) {
