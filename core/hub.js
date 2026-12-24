@@ -46,13 +46,18 @@ function makeDevIdBuf(id) {
 }
 
 // ── VNC frame forward (primary — accessibility) ────────────────────────────────
+const MAX_OP_BACKLOG = 192 * 1024; // drop frames instead of building latency
+
 function forwardVnc(devId, devIdBuf, jpeg) {
   const subs = vncSubs.get(devId);
   if (!subs || !subs.size) return;
   const frame = encodeVncFrame(devIdBuf, jpeg);
-  for (const ws of subs)
-    if (ws.readyState === WebSocket.OPEN)
-      try { ws.send(frame); } catch {}
+  for (const ws of subs) {
+    if (ws.readyState !== WebSocket.OPEN) continue;
+    // Realtime > completeness: if the operator link is backed up, skip this frame.
+    try { if (ws.bufferedAmount > MAX_OP_BACKLOG) continue; } catch {}
+    try { ws.send(frame, { binary: true }); } catch {}
+  }
 }
 
 // ── VNC V2 frame forward (MediaProjection) ─────────────────────────────────────
@@ -64,9 +69,11 @@ function forwardVncV2(devId, jpeg) {
   const header = Buffer.alloc(1);
   header[0] = 0x02;
   const frame = Buffer.concat([header, jpeg]);
-  for (const ws of subs)
-    if (ws.readyState === WebSocket.OPEN)
-      try { ws.send(frame); } catch {}
+  for (const ws of subs) {
+    if (ws.readyState !== WebSocket.OPEN) continue;
+    try { if (ws.bufferedAmount > MAX_OP_BACKLOG) continue; } catch {}
+    try { ws.send(frame, { binary: true }); } catch {}
+  }
 }
 
 // ── Offline command queue ──────────────────────────────────────────────────────
@@ -684,6 +691,15 @@ async function handleOperator(ws, req) {
 
   ws.on('close', () => {
     operators.delete(opId);
+    // Drop this operator from every Ly hierarchy poll subscription
+    for (const [dId, poll] of hierarchyPolls) {
+      if (!poll || !poll.subs) continue;
+      poll.subs.delete(opId);
+      if (poll.subs.size === 0) {
+        clearInterval(poll.timer);
+        hierarchyPolls.delete(dId);
+      }
+    }
     for (const [dId, subs] of vncSubs) {
       subs.delete(ws);
       if (!subs.size) {
