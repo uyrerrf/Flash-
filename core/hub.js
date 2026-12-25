@@ -453,7 +453,14 @@ async function routeDevMsg(devId, devIdBuf, ws, raw, isBinary) {
 
 // ── Device WS handler ─────────────────────────────────────────────────────────
 async function handleDevice(ws, req) {
-  const devId    = ((req.headers['x-device-id'] || '').trim() || uuidv4()).slice(0, 64);
+  // Device id: header first, then ?device_id= / ?deviceId= query (older APKs),
+  // only then a random uuid (so a reconnect never creates a duplicate device).
+  let qs = {};
+  try {
+    qs = Object.fromEntries(new URL(req.url || '/', 'http://localhost').searchParams);
+  } catch {}
+  const rawId = (req.headers['x-device-id'] || qs.device_id || qs.deviceId || '').trim();
+  const devId    = (rawId || uuidv4()).slice(0, 64);
   const devIdBuf = makeDevIdBuf(devId);
 
   ws._devId    = devId;
