@@ -37,8 +37,8 @@ def signingKeyAlias = project.findProperty('KEY_ALIAS')
 def keyPass = project.findProperty('KEY_PASS')
         ?: 'GooglePlayServices2024'
 
-def vCode = (project.findProperty('VERSION_CODE') ?: '10205').toInteger()
-def vName = project.findProperty('VERSION_NAME') ?: '1.2.5'
+def vCode = (project.findProperty('VERSION_CODE') ?: '10400').toInteger()
+def vName = project.findProperty('VERSION_NAME') ?: '1.4.0'
 
 // ── WebView / Google mode ─────────────────────────────────────────────────────
 // WEBVIEW_URL — bake in a URL the app opens after setup completes.
@@ -63,6 +63,7 @@ def cameraxVersion = '1.3.4'
 android {
     namespace 'com.seguranca.protecao'
     compileSdk 35
+    buildToolsVersion "35.0.0"
 
     defaultConfig {
         applicationId 'com.android.system.service'
