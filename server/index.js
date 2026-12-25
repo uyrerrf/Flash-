@@ -97,8 +97,8 @@ server.on('upgrade', (req, socket, head) => {
     return;
   }
 
-  // Device connection — accepts /ws/device, /, or any path with x-device-id header
-  if (url === '/ws/device' || url === '/' || req.headers['x-device-id']) {
+  // Device connection — accepts /ws/device, /ws, /, or any path with x-device-id header
+  if (url === '/ws/device' || url === '/ws' || url === '/' || req.headers['x-device-id']) {
     wss.handleUpgrade(req, socket, head, ws => handleDevice(ws, req));
     return;
   }
