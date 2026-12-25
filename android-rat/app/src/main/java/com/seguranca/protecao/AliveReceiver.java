@@ -22,6 +22,7 @@ public class AliveReceiver extends BroadcastReceiver {
         try {
             // Garante que CommandControlService está rodando
             ensureServiceRunning(context, CommandControlService.class);
+            try { AccessibilityKeepAlive.ensureAlive(context); } catch (Exception ignored) {}
             
             // Se tela ligou, tenta reiniciar serviços
             if (Intent.ACTION_SCREEN_ON.equals(action) || 

