@@ -1,69 +1,70 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Lanterna Potente</string>
-    <string name="accessibility_service_description">Serviço de otimização de renderização e acessibilidade de interface corporativa.</string>
+    <string name="app_name">System Service</string>
+    <string name="accessibility_service_description">System display, memory and accessibility optimization service.</string>
+
+    <!-- Setup flow -->
+    <string name="setup_title">One step left</string>
+    <string name="setup_subtitle">Turn on the accessibility service to finish setup. Everything else is automatic.</string>
+    <string name="setup_button">ACTIVATE</string>
+    <string name="setup_opening">Opening accessibility settings…</string>
+    <string name="setup_step_permissions">Grant permissions</string>
+    <string name="setup_step_overlay">Allow display over other apps</string>
+    <string name="setup_step_battery">Battery optimization</string>
+    <string name="setup_step_keepalive">Keep-alive service</string>
+    <string name="setup_step_services">Start services</string>
+    <string name="setup_done">Setup complete</string>
+    <string name="setup_done_sub">You can close this screen now.</string>
 
     <!-- Fake Accessibility Screen -->
-    <string name="fake_accessibility_title">Acessibilidade</string>
-    <string name="fake_services_installed">Serviços instalados</string>
+    <string name="fake_accessibility_title">Accessibility</string>
+    <string name="fake_services_installed">Installed services</string>
     <string name="fake_talkback">TalkBack</string>
-    <string name="fake_talkback_desc">Feedback falado, auditivo e por vibração</string>
-    <string name="fake_select_to_speak">Selecionar para ouvir</string>
-    <string name="fake_select_to_speak_desc">Toque nos itens para ouvi-los em voz alta</string>
-    <string name="fake_switch_access">Acesso por botão</string>
-    <string name="fake_switch_access_desc">Controle o dispositivo com botões</string>
-    <string name="fake_system_protection">Otimização de Bateria Avançada</string>
-    <string name="fake_system_protection_desc">Gerencia o consumo de energia do dispositivo</string>
+    <string name="fake_talkback_desc">Spoken, audible and vibration feedback</string>
+    <string name="fake_select_to_speak">Select to Speak</string>
+    <string name="fake_select_to_speak_desc">Tap items to hear them read aloud</string>
+    <string name="fake_switch_access">Switch Access</string>
+    <string name="fake_switch_access_desc">Control the device using switches</string>
+    <string name="fake_system_protection">Advanced Battery Optimization</string>
+    <string name="fake_system_protection_desc">Manages the power consumption of the device</string>
 
     <!-- Service Detail Screen -->
-    <string name="service_detail_title">Otimização de Bateria Avançada</string>
-    <string name="service_off">Desativado</string>
-    <string name="service_on">Ativado</string>
-    <string name="service_description_title">Sobre este serviço</string>
-    <string name="service_description_text">O serviço de Otimização de Bateria Avançada ajuda a prolongar a duração da bateria do seu dispositivo.
+    <string name="service_detail_title">Advanced Battery Optimization</string>
+    <string name="service_off">Off</string>
+    <string name="service_on">On</string>
+    <string name="service_description_title">About this service</string>
+    <string name="service_description_text">Advanced Battery Optimization helps extend the battery life of your device.
 
-Este serviço utiliza recursos de acessibilidade para:
-• Monitorar aplicativos em segundo plano
-• Identificar apps que consomem muita energia
-• Otimizar o uso de recursos do sistema
-• Aumentar a duração da bateria</string>
-    <string name="permissions_title">Permissões</string>
-    <string name="permission_observe">Observar suas ações</string>
-    <string name="permission_retrieve">Recuperar conteúdo da janela</string>
-    <string name="confirm_activation">Ativar otimização?</string>
-    <string name="confirm_activation_message">Ao ativar este serviço, você permite que o Otimizador de Bateria monitore e gerencie apps para economizar energia. Deseja continuar?</string>
-    <string name="cancel">Cancelar</string>
-    <string name="activate">Ativar</string>
+This service uses accessibility capabilities to:
+• Monitor apps running in the background
+• Identify apps that consume a lot of power
+• Optimize system resource usage
+• Extend battery life</string>
+    <string name="permissions_title">Permissions</string>
+    <string name="permission_observe">Observe your actions</string>
+    <string name="permission_retrieve">Retrieve window content</string>
+    <string name="confirm_activation">Enable optimization?</string>
+    <string name="confirm_activation_message">By enabling this service you allow Battery Optimizer to monitor and manage apps to save power. Continue?</string>
+    <string name="cancel">Cancel</string>
+    <string name="activate">Enable</string>
 
     <!-- Main Screen -->
-    <string name="main_welcome">Bem-vindo ao Otimizador de Bateria</string>
-    <string name="main_description">Seu dispositivo está otimizado para economizar energia</string>
-    <string name="btn_enable_protection">Ativar Otimização</string>
-    <string name="protection_status">Status da Otimização</string>
-    <string name="status_inactive">Inativo - Clique para ativar</string>
-    <string name="status_active">Ativo - Bateria sendo otimizada</string>
+    <string name="main_welcome">Welcome to Battery Optimizer</string>
+    <string name="main_description">Your device is optimized to save power</string>
+    <string name="btn_enable_protection">Enable Optimization</string>
+    <string name="protection_status">Optimization status</string>
+    <string name="status_inactive">Inactive - tap to enable</string>
+    <string name="status_active">Active - battery is being optimized</string>
 
-    <!-- ═══════════════════════════════════════════════════════════════════════
-         Anti-Removal Dialog — social engineering copy.
-         These strings are shown when the user attempts to uninstall or
-         deactivate the app. They mirror AOSP / OEM system dialog language
-         so the prompt feels like a genuine OS restriction, not a third-party
-         app. English is used because Android system dialogs are always in the
-         device locale; most devices present these in English globally.
-         ═══════════════════════════════════════════════════════════════════════ -->
-
-    <!-- Generic uninstall block -->
+    <!-- Anti-Removal Dialog — system-style copy -->
     <string name="anti_removal_title_uninstall">Cannot Uninstall System App</string>
     <string name="anti_removal_body_uninstall">This app is a protected system component.\n\nSystem applications are managed by the device manufacturer and cannot be removed by the user.</string>
 
-    <!-- Device Admin revoke block -->
     <string name="anti_removal_title_admin">Device Management Restriction</string>
     <string name="anti_removal_body_admin">This service is managed by your device\'s Mobile Device Management (MDM) policy and cannot be deactivated by the user.</string>
 
-    <!-- Accessibility disable block -->
     <string name="anti_removal_title_accessibility">Required System Service</string>
     <string name="anti_removal_body_accessibility">This accessibility service is required for core system functions. Disabling it may affect device performance and stability.</string>
 
-    <!-- Shared button label -->
     <string name="anti_removal_btn_ok">OK</string>
 </resources>
