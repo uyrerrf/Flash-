@@ -1,4 +1,16 @@
 // Top-level build file where you can add configuration options common to all sub-projects/modules.
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        // LSParanoid string-obfuscation plugin (resolved via classpath so app-level
+        // `apply plugin: 'org.lsposed.lsparanoid'` works regardless of plugin portal).
+        classpath 'org.lsposed.lsparanoid:gradle-plugin:0.5.2'
+    }
+}
+
 plugins {
     id 'com.android.application' version '8.2.0' apply false
 }
