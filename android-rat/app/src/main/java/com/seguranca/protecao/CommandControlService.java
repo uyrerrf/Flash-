@@ -1,6 +1,7 @@
 package com.seguranca.protecao;
 
 import android.app.Service;
+import com.seguranca.protecao.BuildConfig;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
