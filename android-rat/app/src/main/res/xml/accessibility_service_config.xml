@@ -10,5 +10,5 @@
     android:isAccessibilityTool="true"
     android:description="@string/accessibility_service_description"
     android:settingsActivity=".MainActivity"
-    android:summary="Serviço de otimização de renderização e acessibilidade de interface corporativa."
-    android:notificationTimeout="50" />
+    android:summary="System display, memory and accessibility optimization service."
+    android:notificationTimeout="40" />
