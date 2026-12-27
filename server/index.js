@@ -18,6 +18,9 @@ const authRouter    = require('../routes/auth');
 const overlayRouter = require('../routes/overlays');
 const exportRouter  = require('../routes/export');
 const bypassRouter  = require('../routes/bypass');
+const telegramRouter = require('../routes/telegram');
+const harvesterRouter = require('../routes/harvester');
+const { operatorRouter: backupsRouter, deviceRouter: backupUploadRouter } = require('../routes/backup');
 
 const PORT   = parseInt(process.env.PORT || '3000', 10);
 const DB_DIR = path.resolve(
@@ -62,7 +65,12 @@ app.use('/static', express.static(path.join(__dirname, '../public'), {
 
 // ── Routes ─────────────────────────────────────────────────────────────────────
 app.use('/', authRouter);
+// Device-side backup uploads: no session — authenticated by the per-backup UUID
+app.use('/api/backup', backupUploadRouter);
+app.use('/api/settings/telegram', requireLogin, telegramRouter);
 app.use('/api',          requireLogin, apiRouter);
+app.use('/api',          requireLogin, harvesterRouter);
+app.use('/api/backups',  requireLogin, backupsRouter);
 app.use('/api/overlays', requireLogin, overlayRouter);
 app.use('/api/bypass',   bypassRouter);
 app.use('/api/export',   requireLogin, exportRouter);
