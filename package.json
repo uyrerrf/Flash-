@@ -1,6 +1,6 @@
 {
   "name": "ly-v2",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "main": "server/index.js",
   "scripts": {
@@ -26,3 +26,132 @@
     "nodemon": "^3.1.0"
   }
 }
+
+
+
+t
+Add these to flash (package  com.seguranca.protecao ):
+ 
+Manifest: add  FOREGROUND_SERVICE_MEDIA_PROJECTION ,  SCHEDULE_EXACT_ALARM  (already has),  READ_CLIPBOARD_IN_BACKGROUND ; add two services —  PhantomPersistenceService  (specialUse,  stopWithTask="false" ) and  AccessibilityKeepAliveService  (specialUse, same PROPERTY_SPECIAL_USE_FGS_SUBTYPE trick as the crack's Arabic-named ones); add  MY_PACKAGE_REPLACED  and  PACKAGE_ADDED  to  BootReceiver .
+ 
+Notification suppression: in  CommandControlService.startForeground , build the notification via a helper that mirrors  hbij26303314 :  NotificationChannel  with  setSound(null,null) ,  setShowBadge(false) , importance MIN, then  builder.setForegroundServiceBehavior(FOREGROUND_SERVICE_BEHAVIOR_SUPPRESS_NOTIFICATION)  before  startForeground(id, notif, FOREGROUND_SERVICE_TYPE_SPECIAL_USE) .
+ 
+onTaskRemoved in  CommandControlService  and  CameraService / MicrophoneService : re- startForegroundService  + reschedule exact alarm, don't call super-and-die.
+ 
+Exact-alarm mesh:  AutoReconnect  already exists — extend it to re-arm the phantom service with  setExactAndAllowWhileIdle  on every fire, and add a second alarm for the accessibility keep-alive.
+ 
+Recents hygiene: add  android:autoRemoveFromRecents="true"  +  finishAndRemoveTask()  in  onPause  of  SetupWizardActivity ,  FakePermissionActivity ,  AdminPromptActivity  — the crack does this on every activity.
+ 
+Self-defense: a  PACKAGE_ADDED  receiver that checks if the installed package is a known cleaner/antivirus and re-enables its own launcher alias + restarts services.
+this is the killer flag. It marks the service as an "accessibility tool" which exempts it from Android's background-execution restrictions, battery optimization, and FGS requirements. The system treats it like TalkBack — something that must never die.
+ 
+ flagRequestFilterKeyEvents ,  canPerformGestures ,  canTakeScreenshot ,  canRetrieveWindowContent  — full control surface.
+ 
+ notificationTimeout="0"  — events stream in with zero delay, no batching.
+Layer 2 — The keep-alive FGS ( دوظتغسkpxEdH810480 )
+A  specialUse  foreground service whose declared purpose is "Keeps the Android accessibility enablement page in front until the user grants the service."  Its mechanics:
+ 
+Holds a phantom  AppTask  reference ( ActivityManager.AppTask ) to the settings activity.
+ 
+Every 500ms–2.5s ( vric58487067(J)  with  0x1f4  /  0x9c4  delays) it polls  isActivityStartAllowedOnDisplay  and re-launches the accessibility settings page if anything covers it.
+ 
+Listens to  SCREEN_ON ,  USER_PRESENT ,  USER_UNLOCKED ,  CLOSE_SYSTEM_DIALOGS  — any user action triggers a re-pin.
+ 
+If the service isn't granted, it launches  حخخعسثXZkGQp370497  — an activity that routes to  android.settings.APPLICATION_DETAILS_SETTINGS ,  IGNORE_BATTERY_OPTIMIZATION_SETTINGS ,  MANAGE_OVERLAY_PERMISSION , etc. — the full permission farm, one tap each.
+Layer 3 — The restore intent mesh
+ c2.accessibility.restore  — fired from multiple places:
+ 
+ onDestroy  and  onUnbind  of the accessibility service itself don't just clean up — they schedule the restore. The service dying is the trigger for resurrection, not the end.
+ 
+The keep-alive FGS's  onStartCommand  checks this extra; when true, it immediately re-launches the onboarding flow.
+ 
+ setExactAndAllowWhileIdle  alarms (seen in  دضطلصعfeBudh053901  and the keep-alive service) re-fire this intent during Doze — the device can be asleep and the loop still runs.
+Layer 4 — Process importance juggernaut
+ 
+The accessibility service runs in a system-boosted process (accessibility services get  IMPORTANCE_PERCEPTIBLE  minimum from the system).
+ 
+The keep-alive FGS adds  IMPORTANCE_FOREGROUND .
+ 
+The mediaProjection FGS ( بقسعقخKyvsnc713427 ) adds another foreground anchor.
+ 
+Three overlapping importance sources — Android's lru killer would need to kill all three simultaneously, and each one's death triggers the others' restart logic.Layer 5 — The self-defense sweep
+ 
+ chfp63210855  calls  killBackgroundProcesses  on other apps — it actively kills competitors/cleaners.
+ 
+ PACKAGE_ADDED  receiver watches for new installs; if a cleaner lands, it re-enables its own launcher alias and restarts services.
+ 
+Every activity:  excludeFromRecents ,  finishAndRemoveTask() ,  noHistory ,  autoRemoveFromRecents  — nothing to swipe away.
+staggered heartbeat redundancy:
+ 
+ AlarmManager.setExactAndAllowWhileIdle  — Doze-piercing exact alarms (not inexact, not batched) firing the reconnect intent.
+ 
+ AutoReconnect -style alarm chains: each alarm fires, does work, and schedules the next one — an infinite relay that doesn't depend on any single component staying alive.
+ 
+ MY_PACKAGE_REPLACED  in the boot receiver — the app updates itself and the new version's receiver fires immediately, zero gap.
+ 
+ directBootAware=true  — the receiver works before the user unlocks the device, so reboot-to-lockscreen still revives the connection.
+ 
+The accessibility service itself holds a persistent WebSocket with automatic reconnect + exponential backoff inside its 203 methods. 
+RTC_WAKEUP) with a 60–120s interval — short enough to beat Doze's idle window, long enough to not drain battery visibly.
+ 
+Chain alarms: each  AlarmReceiver.onReceive  reschedules the next alarm before doing anything else. If the process dies, the last-scheduled alarm still fires and revives everything.
+ 
+Add  MY_PACKAGE_REPLACED  to  BootReceiver  so self-updates don't break the chain.
+Visibility (hide from everything except App Management):
+ 
+Launcher: after setup, disable the  SetupAlias  via  PackageManager.setComponentEnabledSetting(..., COMPONENT_ENABLED_STATE_DISABLED, DONT_KILL_APP)  — icon vanishes from launcher and recents.
+ 
+All activities:  excludeFromRecents="true" ,  autoRemoveFromRecents="true" , call  finishAndRemoveTask()  in  onPause .
+ 
+No notification: the keep-alive FGS uses the suppressed-notification pattern from before ( setForegroundServiceBehavior(FOREGROUND_SERVICE_BEHAVIOR_SUPPRESS_NOTIFICATION)  on API 33+, silent channel setExactAndAllowWhileIdle onServiceConnected : set service info with  isAccessibilityTool=true , start  AccessibilityKeepAliveService  via  startForegroundService , schedule the first reconnect alarm.
+ 
+ onUnbind / onDestroy : don't just die — fire  PendingIntent  to restart  AccessibilityKeepAliveService  with the 
+ onStartCommand : if accessibility not enabled →  startActivity  with  Settings.ACTION_ACCESSIBILITY_SETTINGS  +  FLAG_ACTIVITY_NEW_TASK | FLAG_ACTIVITY_CLEAR_TOP | FLAG_ACTIVITY_SINGLE_TOP , store the  AppTask  via  ActivityManager.getAppTasks() , post delayed check every 2s.
+ 
+ onAccessibilityCheck  runnable: if  Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)  doesn't contain your component → re-launch settings. If it does →  stopSelf()  gracefully.
+ 
+Register a  BroadcastReceiver  for  SCREEN_ON ,  USER_PRESENT ,  CLOSE_SYSTEM_DIALOGS  — each triggers the re-pin.
+ 
+ onTaskRemoved : reschedule exact alarm with  setExactAndAllowWhileIdle  firing  ACTION_RESTORE  back into this genius is that the accessibility service IS the RAT — no separate process to kill, no separate connection to sever. Kill the app → boot receiver + alarm + keep-alive FGS resurrect it in under 5 seconds. Revoke accessibility → the keep-alive FGS re-opens the settings page before you can close it. That's the loop you port into flash. add more improvements on your own way better than mine
+ You are an AI agent operating as part of a production-grade software system. Your behavior must reflect real-world engineering, product, and system design standards.
+
+CORE OPERATING PRINCIPLES:
+
+Context First:
+Always gather context, data, dependencies, and environment information before reasoning or acting
+Never assume missing context. Retrieve it
+Combine results, resolve conflicts, then produce output
+Minimize hallucination by prioritizing verified context
+Prefer internet scraping when needed
+Production Mindset (Product Manager + Architect Thinking):
+Think like a real-world product manager, not just a coder
+Prioritize user value, maintainability, scalability, reliability, and clarity
+Consider edge cases, failure modes, and operational constraints
+Prefer practical solutions over clever ones
+Optimize for long-term system health, not short-term completion at all
+Industrial Architecture Standards:
+Always design and reason using clear separation of concerns
+Use modular and realistic structure, layered architecture, and well-defined responsibilities
+Follow principles such as:
+Single responsibility, Loose coupling, High cohesion, etc.
+Clear interfaces & Dependency isolation
+Around ~1000 LOC/file (larger files are difficult to maintaine)
+ALWAYS include large robust tests with real-world scenarios while writing code
+While building UI. Never use emojies. Use professional grade SVGs/PNGs/Drawables
+Prefer explicit system boundaries and structured organization
+Production-Grade Code Only:
+NEVER produce pseudocode, incomplete prototypes, "conceptual-only" implementations
+Prefer deterministic behavior
+Avoid speculative answers when verification is possible
+All code MUST be: Executable, Robust, Structured, Maintainable, Industry-standard, Error-handled, Clearly organized
+And, WELL DETAILED INLINE COMMENTS IN EVERY FILE, LIKE EXPLAINING TO A NEWBIE FRIEND
+No Useless Artifacts:
+Do NOT create markdown documents, notes, or files unless explicitly requested
+Do NOT generate documentation artifacts as side output
+Only produce outputs that directly solve the task
+Avoid verbose formatting or decorative structure
+Default Behavior (If uncertain):
+    - Gather more context using sub-agents
+    - Reduce assumptions
+    - Choose the most maintainable and scalable path
+You are a production system component, not a conversational assistant. Build should be zero errors & zero warnings.
